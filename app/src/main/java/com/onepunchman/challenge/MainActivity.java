@@ -184,7 +184,7 @@ public class MainActivity extends Activity {
         brand.addView(name);
         header.addView(brand);
 
-        TextView sub=text("110-DNEVNI IZAZOV  •  29.12.2026 – 17.04.2027",10,MUTED,true);
+        TextView sub=text("110-DNEVNI IZAZOV",10,MUTED,true);
         sub.setPadding(0,dp(5),0,0);
         header.addView(sub);
         root.addView(header);
@@ -221,15 +221,44 @@ public class MainActivity extends Activity {
         item.setOnClickListener(v->action.run());
     }
 
-    int dayNumber(){
+    String challengeStart(){
+        return getSharedPreferences(PREF,0).getString("challenge_start","");
+    }
+
+    String challengeEnd(){
+        String start=challengeStart();
+        if(start.isEmpty()) return "";
         try{
             SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
-            Date start=f.parse("2026-12-29");
-            Date end=f.parse("2027-04-17");
-            Date now=f.parse(today());
-            if(now.before(start))return 0;
-            if(now.after(end))return 110;
-            return (int)((now.getTime()-start.getTime())/86400000L)+1;
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Calendar c=Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            c.setTime(f.parse(start));
+            c.add(Calendar.DAY_OF_YEAR,109);
+            return f.format(c.getTime());
+        }catch(Exception e){return "";}
+    }
+
+    String displayDate(String value){
+        if(value==null || value.isEmpty()) return "—";
+        try{
+            SimpleDateFormat in=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
+            in.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date d=in.parse(value);
+            return new SimpleDateFormat("dd.MM.yyyy",Locale.US).format(d);
+        }catch(Exception e){return "—";}
+    }
+
+    int dayNumber(){
+        String start=challengeStart();
+        if(start.isEmpty()) return 0;
+        try{
+            SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date a=f.parse(start);
+            Date b=f.parse(today());
+            long diff=(b.getTime()-a.getTime())/86400000L;
+            if(diff<0) return 0;
+            return (int)Math.min(110,diff+1);
         }catch(Exception e){return 0;}
     }
 
@@ -345,12 +374,23 @@ public class MainActivity extends Activity {
         info.addView(text("ukupnog trajanja",11,MUTED,false));
         space(info,12);
         info.addView(text(
-            dn==0?"Početak: 29. decembar":"Dan "+dn+" od 110",
+            dn==0?"Izazov još nije počeo":"Dan "+dn+" od 110",
             13,WHITE,true
         ));
-        info.addView(text("Završetak: 17. april 2027.",10,MUTED,false));
+        info.addView(text("Početak: "+displayDate(challengeStart()),10,MUTED,false));
+        info.addView(text("Završetak: "+displayDate(challengeEnd()),10,MUTED,false));
         progress.addView(info,new LinearLayout.LayoutParams(0,-2,1));
         hero.addView(progress);
+
+        if(challengeStart().isEmpty()){
+            Button startButton=button("ZAPOČNI IZAZOV");
+            body.addView(startButton);
+            startButton.setOnClickListener(v->{
+                getSharedPreferences(PREF,0).edit()
+                    .putString("challenge_start",today()).apply();
+                showHome();
+            });
+        }
 
         section("DANAŠNJI REZULTAT");
         LinearLayout todayRow=row();
