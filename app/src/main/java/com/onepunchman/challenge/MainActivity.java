@@ -467,10 +467,6 @@ public class MainActivity extends Activity {
         squat=field("ČUČNJEVI",d.optString("squat",""),false);
         steps=field("KORACI",d.optString("steps",""),false);
 
-        body.addView(push);
-        body.addView(sit);
-        body.addView(squat);
-        body.addView(steps);
 
         addAction("SAČUVAJ TRENING",()->{
             JSONObject data=all();
@@ -552,7 +548,6 @@ public class MainActivity extends Activity {
 
         EditText kg=field("DANAŠNJA KILAŽA (kg)",
             w.has(today())?String.valueOf(w.optDouble(today())):"",true);
-        body.addView(kg);
 
         addAction("SAČUVAJ KILAŽU",()->{
             String raw=kg.getText().toString().trim().replace(',','.');
