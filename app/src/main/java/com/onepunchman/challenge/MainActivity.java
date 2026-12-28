@@ -14,7 +14,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    static final String PREF="opm110", LOG="log";
+    static final String PREF="opm110", LOG="log", WEIGHT_LOG="weight_log";
     static final int RED=Color.rgb(255,59,48);
     static final int BG=Color.rgb(13,14,18);
     static final int PANEL=Color.rgb(26,28,34);
@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     static final int MUTED=Color.rgb(151,155,168);
 
     LinearLayout root, body;
-    EditText push,sit,squat,steps,weight;
+    EditText push,sit,squat,steps;
     int reminderHour=19, reminderMinute=0;
 
     int dp(float v){ return (int)(v*getResources().getDisplayMetrics().density+0.5f); }
@@ -45,8 +45,46 @@ public class MainActivity extends Activity {
         return o==null?new JSONObject():o;
     }
 
+    JSONObject weights(){
+        try {
+            return new JSONObject(getSharedPreferences(PREF,MODE_PRIVATE)
+                .getString(WEIGHT_LOG,"{}"));
+        } catch(Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    void saveWeights(JSONObject w){
+        getSharedPreferences(PREF,MODE_PRIVATE).edit()
+            .putString(WEIGHT_LOG,w.toString()).apply();
+    }
+
+    void migrateWeights(){
+        JSONObject training=all();
+        JSONObject w=weights();
+        boolean changed=false;
+        Iterator<String> it=training.keys();
+        while(it.hasNext()){
+            String date=it.next();
+            JSONObject entry=training.optJSONObject(date);
+            if(entry!=null && entry.has("weight")){
+                if(!w.has(date)){
+                    double kg=entry.optDouble("weight",0);
+                    if(kg>0) try { w.put(date,kg); } catch(Exception ignored){}
+                }
+                entry.remove("weight");
+                changed=true;
+            }
+        }
+        if(changed){
+            saveAll(training);
+            saveWeights(w);
+        }
+    }
+
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        migrateWeights();
 
         // Statusna traka ostaje iznad sadržaja, bez preklapanja teksta.
         getWindow().clearFlags(
@@ -164,6 +202,7 @@ public class MainActivity extends Activity {
         addNav(nav,"⌂","Pregled",()->showHome());
         addNav(nav,"＋","Unos",()->showEntry());
         addNav(nav,"▤","Istorija",()->showHistory());
+        addNav(nav,"⚖","Kilaža",()->showWeight());
         root.addView(nav,new LinearLayout.LayoutParams(-1,dp(62)));
 
         setContentView(root);
@@ -334,16 +373,15 @@ public class MainActivity extends Activity {
         LinearLayout stats=row();
         metricCard(stats,"AKTIVNI DANI",countDays(o)+"/110","zabilježeni dani");
         String latest="—";
-        ArrayList<String> dates=new ArrayList<>();
-        Iterator<String> it=o.keys();
-        while(it.hasNext())dates.add(it.next());
-        Collections.sort(dates,Collections.reverseOrder());
-        for(String date:dates){
-            JSONObject entry=o.optJSONObject(date);
-            if(entry!=null && entry.has("weight")){
-                latest=String.format(Locale.getDefault(),"%.1f kg",entry.optDouble("weight"));
-                break;
-            }
+        JSONObject weightData=weights();
+        ArrayList<String> weightDates=new ArrayList<>();
+        Iterator<String> weightKeys=weightData.keys();
+        while(weightKeys.hasNext()) weightDates.add(weightKeys.next());
+        Collections.sort(weightDates);
+        if(!weightDates.isEmpty()){
+            String lastDate=weightDates.get(weightDates.size()-1);
+            latest=String.format(Locale.getDefault(),"%.1f kg",
+                weightData.optDouble(lastDate));
         }
         metricCard(stats,"POSLJEDNJA TEŽINA",latest,"posljednji unos");
         body.addView(stats);
@@ -420,101 +458,208 @@ public class MainActivity extends Activity {
     }
 
     void showEntry(){
-        init("Unos");
-
-        body.addView(text("DANAŠNJI TRENING",21,WHITE,true));
-        TextView desc=text(
-            "Zabilježi koliko si uradio. Ne moraš dostići cilj da bi sačuvao napredak.",
-            12,MUTED,false
-        );
-        desc.setPadding(0,dp(5),0,dp(12));
-        body.addView(desc);
-
+        init("Današnji trening");
         JSONObject d=day(today());
-        push=field("SKLEKOVI  •  CILJ 100",String.valueOf(d.optInt("push")),false);
-        sit=field("TRBUŠNJACI  •  CILJ 100",String.valueOf(d.optInt("sit")),false);
-        squat=field("ČUČNJEVI  •  CILJ 100",String.valueOf(d.optInt("squat")),false);
-        steps=field("KORACI  •  CILJ 8.000",String.valueOf(d.optInt("steps")),false);
-        weight=field("TJELESNA TEŽINA (kg)",d.has("weight")?
-            String.valueOf(d.optDouble("weight")):"",true);
 
-        space(body,12);
-        Button save=button("SAČUVAJ REZULTAT");
-        body.addView(save);
-        save.setOnClickListener(v->{
+        addLabel("UNESI DANAŠNJE REZULTATE");
+        push=field("SKLEKOVI",d.optString("push",""),false);
+        sit=field("TRBUŠNJACI",d.optString("sit",""),false);
+        squat=field("ČUČNJEVI",d.optString("squat",""),false);
+        steps=field("KORACI",d.optString("steps",""),false);
+
+        body.addView(push);
+        body.addView(sit);
+        body.addView(squat);
+        body.addView(steps);
+
+        addAction("SAČUVAJ TRENING",()->{
             JSONObject data=all();
-            JSONObject entry=new JSONObject();
-            try{
+            JSONObject entry=data.optJSONObject(today());
+            if(entry==null) entry=new JSONObject();
+            try {
                 entry.put("push",val(push));
                 entry.put("sit",val(sit));
                 entry.put("squat",val(squat));
                 entry.put("steps",val(steps));
-
-                String w=weight.getText().toString().trim().replace(',','.');
-                if(!w.isEmpty()){
-                    double kg=Double.parseDouble(w);
-                    if(kg<=0 || kg>500)throw new Exception();
-                    entry.put("weight",kg);
-                }else if(d.has("weight")){
-                    entry.put("weight",d.optDouble("weight"));
-                }
-
                 data.put(today(),entry);
                 saveAll(data);
-                ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
-                    .hideSoftInputFromWindow(save.getWindowToken(),0);
-                Toast.makeText(this,"Rezultat je sačuvan.",Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,"Trening je sačuvan.",Toast.LENGTH_SHORT).show();
                 showHome();
-            }catch(Exception ex){
-                Toast.makeText(this,"Provjeri unesenu težinu.",Toast.LENGTH_SHORT).show();
+            } catch(Exception e) {
+                Toast.makeText(this,"Greška pri čuvanju.",Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+    void showHistory(){
+        init("Istorija treninga");
+        addLabel("TVOJI DOSADAŠNJI TRENINGI");
+
+        JSONObject data=all();
+        ArrayList<String> dates=new ArrayList<>();
+        Iterator<String> it=data.keys();
+        while(it.hasNext()) dates.add(it.next());
+        Collections.sort(dates,Collections.reverseOrder());
+
+        int shown=0;
+        for(String date:dates){
+            JSONObject e=data.optJSONObject(date);
+            if(e==null) continue;
+            int p=e.optInt("push",0);
+            int s=e.optInt("sit",0);
+            int q=e.optInt("squat",0);
+            int st=e.optInt("steps",0);
+            if(p+s+q+st==0) continue;
+
+            addLabel(date.replace("-",".")
+                +"\nSklekovi: "+p
+                +"   Trbušnjaci: "+s
+                +"\nČučnjevi: "+q
+                +"   Koraci: "+st);
+            shown++;
+        }
+        if(shown==0) addLabel("Još nema sačuvanih treninga.");
+    }
+
+    void showWeight(){
+        init("Kilaža");
+        JSONObject w=weights();
+
+        addLabel("TVOJA KILAŽA");
+        addLabel("Unosi težinu jednom dnevno. Praćenje je odvojeno od treninga.");
+
+        EditText kg=field("DANAŠNJA KILAŽA (kg)",
+            w.has(today())?String.valueOf(w.optDouble(today())):"",true);
+        body.addView(kg);
+
+        addAction("SAČUVAJ KILAŽU",()->{
+            String raw=kg.getText().toString().trim().replace(',','.');
+            if(raw.isEmpty()){
+                Toast.makeText(this,"Unesi kilažu.",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                double value=Double.parseDouble(raw);
+                if(value<=0 || value>500){
+                    Toast.makeText(this,"Provjeri unesenu kilažu.",Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                JSONObject current=weights();
+                current.put(today(),value);
+                saveWeights(current);
+                Toast.makeText(this,"Kilaža je sačuvana.",Toast.LENGTH_SHORT).show();
+                showWeight();
+            } catch(Exception e) {
+                Toast.makeText(this,"Neispravan unos.",Toast.LENGTH_SHORT).show();
             }
         });
 
-        TextView tip=text(
-            "Slušaj svoje tijelo. Postepeno povećavaj opterećenje, a odmor je dio napretka.",
-            11,MUTED,false
-        );
-        tip.setPadding(dp(3),dp(8),dp(3),dp(15));
-        body.addView(tip);
-    }
-
-    void showHistory(){
-        init("Istorija");
-
-        body.addView(text("TVOJI ZABILJEŽENI TRENINGI",18,WHITE,true));
-        space(body,8);
-
-        JSONObject o=all();
         ArrayList<String> dates=new ArrayList<>();
-        Iterator<String> it=o.keys();
-        while(it.hasNext())dates.add(it.next());
-        Collections.sort(dates,Collections.reverseOrder());
+        Iterator<String> it=w.keys();
+        while(it.hasNext()) dates.add(it.next());
+        Collections.sort(dates);
 
         if(dates.isEmpty()){
-            LinearLayout empty=panel();
-            empty.addView(text("Još nema unosa.",16,WHITE,true));
-            empty.addView(text("Prvi trening možeš dodati u odjeljku Unos.",12,MUTED,false));
+            addLabel("Još nema unosa kilaže. Prvi unos će se pojaviti ovdje.");
+            return;
         }
 
-        for(String date:dates){
-            JSONObject d=o.optJSONObject(date);
-            if(d==null)continue;
+        String first=dates.get(0), last=dates.get(dates.size()-1);
+        double start=w.optDouble(first), latest=w.optDouble(last);
+        addLabel("POSLJEDNJA KILAŽA: "+
+            String.format(Locale.getDefault(),"%.1f kg",latest));
+        addLabel("PROMJENA OD PRVOG MJERENJA: "+
+            String.format(Locale.getDefault(),"%+.1f kg",latest-start));
+        addLabel("GRAFIKON PROMJENE KILAŽE");
 
-            LinearLayout c=panel();
-            c.addView(text(date,13,RED,true));
-            space(c,6);
-            totalLine(c,"Sklekovi",d.optInt("push"));
-            totalLine(c,"Trbušnjaci",d.optInt("sit"));
-            totalLine(c,"Čučnjevi",d.optInt("squat"));
-            totalLine(c,"Koraci",d.optInt("steps"));
-            if(d.has("weight")){
-                TextView kg=text(
-                    String.format(Locale.getDefault(),"Težina: %.1f kg",d.optDouble("weight")),
-                    12,MUTED,true
-                );
-                kg.setPadding(0,dp(6),0,0);
-                c.addView(kg);
+        body.addView(new WeightChart(this,w,dates),
+            new LinearLayout.LayoutParams(-1,dp(220)));
+
+        addLabel("ISTORIJA MJERENJA");
+        for(int i=dates.size()-1;i>=0;i--){
+            String date=dates.get(i);
+            addLabel(date.replace("-",".")+"     "+
+                String.format(Locale.getDefault(),"%.1f kg",w.optDouble(date)));
+        }
+    }
+
+    class WeightChart extends View {
+        JSONObject data;
+        ArrayList<String> dates;
+        Paint paint=new Paint(3);
+
+        WeightChart(Context c,JSONObject d,ArrayList<String> ds){
+            super(c);
+            data=d;
+            dates=ds;
+        }
+
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);
+            if(dates.isEmpty()) return;
+
+            float left=dp(42), right=getWidth()-dp(16);
+            float top=dp(20), bottom=getHeight()-dp(35);
+            if(right<=left || bottom<=top) return;
+
+            double min=Double.MAX_VALUE,max=-Double.MAX_VALUE;
+            for(String date:dates){
+                double v=data.optDouble(date);
+                min=Math.min(min,v);
+                max=Math.max(max,v);
+            }
+            if(max-min<0.1){min-=1;max+=1;}
+            else {
+                double pad=(max-min)*0.15;
+                min-=pad;
+                max+=pad;
+            }
+
+            paint.setColor(Color.rgb(65,68,78));
+            paint.setStrokeWidth(dp(1));
+            canvas.drawLine(left,top,left,bottom,paint);
+            canvas.drawLine(left,bottom,right,bottom,paint);
+
+            paint.setTextSize(dp(10));
+            paint.setColor(MUTED);
+            canvas.drawText(String.format(Locale.getDefault(),"%.1f",max),
+                dp(3),top+dp(4),paint);
+            canvas.drawText(String.format(Locale.getDefault(),"%.1f",min),
+                dp(3),bottom,paint);
+
+            float rangeX=Math.max(1,dates.size()-1);
+            Path path=new Path();
+            for(int i=0;i<dates.size();i++){
+                double v=data.optDouble(dates.get(i));
+                float x=left+(right-left)*i/rangeX;
+                float y=bottom-(float)((v-min)/(max-min))*(bottom-top);
+                if(i==0) path.moveTo(x,y);
+                else path.lineTo(x,y);
+            }
+
+            paint.setColor(RED);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(3));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            canvas.drawPath(path,paint);
+            paint.setStyle(Paint.Style.FILL);
+
+            for(int i=0;i<dates.size();i++){
+                double v=data.optDouble(dates.get(i));
+                float x=left+(right-left)*i/rangeX;
+                float y=bottom-(float)((v-min)/(max-min))*(bottom-top);
+                canvas.drawCircle(x,y,dp(4),paint);
+            }
+
+            paint.setTextSize(dp(9));
+            paint.setColor(MUTED);
+            String a=dates.get(0).substring(5);
+            canvas.drawText(a,left,bottom+dp(20),paint);
+            if(dates.size()>1){
+                String b=dates.get(dates.size()-1).substring(5);
+                canvas.drawText(b,right-paint.measureText(b),bottom+dp(20),paint);
             }
         }
     }
+
 }
