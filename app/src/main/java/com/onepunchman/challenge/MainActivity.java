@@ -520,6 +520,29 @@ public class MainActivity extends Activity {
         if(shown==0) addLabel("Još nema sačuvanih treninga.");
     }
 
+
+    void addLabel(String value){
+        TextView t=new TextView(this);
+        t.setText(value);
+        t.setTextColor(WHITE);
+        t.setTextSize(15);
+        t.setPadding(dp(4),dp(12),dp(4),dp(12));
+        body.addView(t);
+    }
+
+    void addAction(String caption, Runnable action){
+        Button b=new Button(this);
+        b.setText(caption);
+        b.setTextColor(WHITE);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setBackground(shape(RED,dp(12)));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));
+        lp.setMargins(0,dp(12),0,dp(12));
+        body.addView(b,lp);
+        b.setOnClickListener(v->action.run());
+    }
+
     void showWeight(){
         init("Kilaža");
         JSONObject w=weights();
