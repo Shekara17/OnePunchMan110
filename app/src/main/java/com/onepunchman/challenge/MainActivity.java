@@ -536,7 +536,7 @@ public class MainActivity extends Activity {
         b.setTextColor(WHITE);
         b.setTextSize(14);
         b.setAllCaps(false);
-        b.setBackground(shape(RED,dp(12)));
+        b.setBackground(shape(RED,12,0));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));
         lp.setMargins(0,dp(12),0,dp(12));
         body.addView(b,lp);
